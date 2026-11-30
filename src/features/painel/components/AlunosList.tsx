@@ -121,17 +121,21 @@ export function AlunosList({
   }, [alunos])
 
   const filtrados = useMemo(() => {
-    const s = busca.trim().toLowerCase()
+    const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const tokens = norm(busca).split(/\s+/).filter(Boolean)
     const digitos = busca.replace(/\D/g, '')
     return alunos
       .filter((a) => {
         if (filtro === 'com' && totalCreditos(a) === 0) return false
         if (filtro === 'sem' && totalCreditos(a) > 0) return false
-        if (!s) return true
+        if (tokens.length === 0) return true
+        const texto = norm(`${a.name} ${a.email ?? ''}`)
+        // Todas as palavras digitadas precisam aparecer no nome/e-mail (em qualquer ordem)...
+        if (tokens.every((t) => texto.includes(t))) return true
+        // ...ou, se há dígitos, casa CPF/CNH, matrícula ou telefone com ou sem máscara.
         return (
-          a.name.toLowerCase().includes(s) ||
-          (digitos.length > 0 && (a.document_id.includes(digitos) || (a.phone ?? '').replace(/\D/g, '').includes(digitos))) ||
-          (a.email ?? '').toLowerCase().includes(s)
+          digitos.length > 0 &&
+          [a.document_id, a.registration_number, a.phone].some((v) => (v ?? '').replace(/\D/g, '').includes(digitos))
         )
       })
       .sort((a, b) => {

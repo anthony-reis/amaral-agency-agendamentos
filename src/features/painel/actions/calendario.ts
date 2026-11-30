@@ -396,13 +396,22 @@ export async function listarAlunosParaAgendar(
   autoescola_id: string
 ): Promise<AlunoParaAgendar[]> {
   const supabase = createServiceClient()
-  const { data } = await supabase
-    .from('students')
-    .select('id, name, document_id, phone, creditos:student_credits(aulas_cat_a, aulas_cat_b, aulas_disponiveis)')
-    .eq('autoescola_id', autoescola_id)
-    .order('name', { ascending: true })
+  // Pagina: o PostgREST corta em 1000 linhas por consulta.
+  const PAGINA = 1000
+  const data: Record<string, any>[] = []
+  for (let from = 0; ; from += PAGINA) {
+    const { data: pagina } = await supabase
+      .from('students')
+      .select('id, name, document_id, phone, creditos:student_credits(aulas_cat_a, aulas_cat_b, aulas_disponiveis)')
+      .eq('autoescola_id', autoescola_id)
+      .order('name', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGINA - 1)
+    data.push(...(pagina ?? []))
+    if (!pagina || pagina.length < PAGINA) break
+  }
 
-  return (data ?? []).map((row) => ({
+  return data.map((row) => ({
     ...row,
     creditos: Array.isArray(row.creditos) ? row.creditos[0] ?? null : row.creditos ?? null,
   })) as AlunoParaAgendar[]

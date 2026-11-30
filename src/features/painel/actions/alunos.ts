@@ -27,21 +27,35 @@ export async function listarAlunos(
 ): Promise<AlunoComCreditos[]> {
   const supabase = createServiceClient()
 
-  let query = supabase
-    .from('students')
-    .select('*, creditos:student_credits(*), vinculos:aluno_instrutores(categoria, instrutor_id)')
-    .eq('autoescola_id', autoescola_id)
-    .order('name', { ascending: true })
+  // O PostgREST devolve no máximo 1000 linhas por consulta: pagina até acabar,
+  // senão alunos no fim do alfabeto somem da lista em escolas grandes.
+  const PAGINA = 1000
+  const termo = search?.trim().replace(/[,()*%\\]/g, ' ').trim()
+  const data: Record<string, any>[] = []
+  for (let from = 0; ; from += PAGINA) {
+    let query = supabase
+      .from('students')
+      .select('*, creditos:student_credits(*), vinculos:aluno_instrutores(categoria, instrutor_id)')
+      .eq('autoescola_id', autoescola_id)
+      .order('name', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGINA - 1)
 
-  if (search) {
-    query = query.or(`name.ilike.%${search}%,document_id.ilike.%${search}%,phone.ilike.%${search}%`)
+    if (termo) {
+      const digitos = termo.replace(/\D/g, '')
+      const conds = [`name.ilike.%${termo}%`, `phone.ilike.%${termo}%`]
+      if (digitos) conds.push(`document_id.ilike.%${digitos}%`)
+      query = query.or(conds.join(','))
+    }
+
+    const { data: pagina, error } = await query
+    if (error) throw new Error(error.message)
+    data.push(...(pagina ?? []))
+    if (!pagina || pagina.length < PAGINA) break
   }
 
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
-
   // A senha do aluno nunca vai para o navegador — só se ele já tem uma.
-  return (data ?? []).map(({ password, vinculos, ...row }) => ({
+  return data.map(({ password, vinculos, ...row }) => ({
     ...row,
     vinculos: Object.fromEntries(
       ((vinculos ?? []) as { categoria: string; instrutor_id: string }[])
